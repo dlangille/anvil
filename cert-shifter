@@ -26,6 +26,11 @@ MV="/bin/mv"
 RMDIR="/bin/rmdir"
 SYSRC="/usr/sbin/sysrc"
 
+# acme.sh puts ECC certs in a directory named after the cert plus this
+# suffix: certs/example.com_ecc/ holds example.com.cer, not
+# example.com_ecc.cer. RSA certs have no suffix: certs/example.com/.
+ECC_SUFFIX="_ecc"
+
 ${LOGGER} starting $0
 
 # Find directories, each of which will contain a cert.
@@ -38,9 +43,25 @@ ${LOGGER} starting $0
 DIRS=`${FIND} ${CERT_SRC} -type d -d 1 | sort`
 for dir in ${DIRS}
 do
-  cert=`${BASENAME} ${dir}`
+  # The cert name is the directory name, less any ECC suffix.
+  # Read source files from ${dir}; ${cert} names the files and the
+  # destination directory, so an ECC cert is shipped exactly like an
+  # RSA one and cert-puller needs no change.
+  dirname=$(${BASENAME} ${dir})
+  cert=${dirname%"${ECC_SUFFIX}"}
+
+  # If a domain has both an RSA and an ECC directory, both map to the same
+  # destination and each run would overwrite the other.  Keep shipping the
+  # RSA cert: private keys are distributed outside anvil, and switching to
+  # ECC would leave the receiving hosts with a cert that does not match
+  # their key.  Remove (or rename) the RSA directory to ship the ECC cert.
+  if [ "${dirname}" != "${cert}" -a -d "${CERT_SRC}/${cert}" ]; then
+    ${LOGGER} $cert: ignoring ${dir} because ${CERT_SRC}/${cert} also exists
+    continue
+  fi
+
   # check the cert config file & ignore anything from staging
-  STAGING_USED=`${SYSRC} -qnf ${CERT_SRC}/${cert}/${cert}.conf Le_API | ${GREP} staging`
+  STAGING_USED=`${SYSRC} -qnf ${dir}/${cert}.conf Le_API | ${GREP} staging`
   if [ ! ${STAGING_USED} ]; then
     REFRESH="0"
     # if the dest directory does not exist, or the dest cert does not exist, or the existing cert differs
@@ -51,7 +72,7 @@ do
       REFRESH="1"
     else
       # the files, compare them
-      `$CMP ${CERT_SRC}/${cert}/${cert}.cer ${CERT_DST_CERTS}/${cert}/${cert}.cer`
+      `$CMP ${dir}/${cert}.cer ${CERT_DST_CERTS}/${cert}/${cert}.cer`
       if [ "$?" != "0" ]; then
         REFRESH="1"
       fi
@@ -65,9 +86,9 @@ do
       # this is not staging
       ${MKDIR} ${TMP}/${cert}
   
-      ${CP} -a ${CERT_SRC}/${cert}/${cert}.cer   ${TMP}/${cert}/
-      ${CP} -a ${CERT_SRC}/${cert}/ca.cer        ${TMP}/${cert}/
-      ${CP} -a ${CERT_SRC}/${cert}/fullchain.cer ${TMP}/${cert}/${cert}.fullchain.cer
+      ${CP} -a ${dir}/${cert}.cer   ${TMP}/${cert}/
+      ${CP} -a ${dir}/ca.cer        ${TMP}/${cert}/
+      ${CP} -a ${dir}/fullchain.cer ${TMP}/${cert}/${cert}.fullchain.cer
 
       # if the destination directory already exists, overwrite the contents and
       # remove the directory we just created.
