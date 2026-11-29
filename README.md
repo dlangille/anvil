@@ -42,6 +42,11 @@ suggest anvil:anvil
 
 Said user will also need sudo rights to cp and mv within CERT_DST.
 
+cert-puller installs only the files for the certs listed in MYCERTS.
+Nothing is ever deleted from DOWNLOAD_DIR, so when you remove a cert from
+MYCERTS its old files stay there; cert-puller logs them ("not in MYCERTS;
+safe to delete") and does not try to install them.
+
 Default configuration files are in /usr/local/etc/anvil/
 
 Variables which can be set in cert-shifter.conf:

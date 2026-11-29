@@ -45,7 +45,7 @@ NEW_CERTS_FOUND=0
 BASENAME="/usr/bin/basename"
 CP="/bin/cp"
 DIFF="/usr/bin/diff"
-# These are the downlaoded certs which we will consider for installation
+# Lists DOWNLOAD_DIR, only to log files which are no longer in MYCERTS
 FIND_CERT_FILES="/usr/bin/find ${DOWNLOAD_DIR} -type f"
 
 # if you want to disable logging, not recommend, put a hash before /usr
@@ -122,6 +122,7 @@ fetch_new_certs(){
   for cert in ${MYCERTS}
   do
     ${LOGGER} checking certs for ${cert}
+    # NOTE: this list must match configured_files() & sudo_examples()
     FILES_FETCHING="ca.cer ${cert}.cer ${cert}.fullchain.cer"
     for file in ${FILES_FETCHING}
     do
@@ -148,13 +149,44 @@ fetch_new_certs(){
   done
 }
 
-install_new_certs(){
-  ${LOGGER} looking for cert files: ${FIND_CERT_FILES}
-  # for each new thing we find, move it over to the right place
-  NEW_FILES=`${FIND_CERT_FILES}`
-  for new_file in ${NEW_FILES}
+configured_files(){
+  # The files which MYCERTS says to fetch and install, each listed once
+  # (ca.cer is in every cert's list).
+  #
+  # NOTE: this must match FILES_FETCHING in fetch_new_certs() & sudo_examples()
+  #
+  for cert in ${MYCERTS}
   do
-    filename=`${BASENAME} ${new_file}`
+    for file in ca.cer ${cert}.cer ${cert}.fullchain.cer
+    do
+      echo ${file}
+    done
+  done | /usr/bin/awk '!seen[$0]++'
+}
+
+install_new_certs(){
+  # Install only the files the config asks for, not everything in
+  # DOWNLOAD_DIR. Nothing ever deletes from DOWNLOAD_DIR, so a cert removed
+  # from MYCERTS stays there; installing it would fail, because cert-puller -s
+  # no longer prints a sudoers rule for it (issue #7).
+  CONFIGURED_FILES=`configured_files`
+
+  for old_file in `${FIND_CERT_FILES}`
+  do
+    filename=`${BASENAME} ${old_file}`
+    case " `echo ${CONFIGURED_FILES}` " in
+      *" ${filename} "*) ;;
+      *) ${LOGGER} "ignoring ${old_file}: not in MYCERTS; safe to delete" ;;
+    esac
+  done
+
+  for filename in ${CONFIGURED_FILES}
+  do
+    new_file=${DOWNLOAD_DIR}/${filename}
+    if [ ! -f ${new_file} ]; then
+      ${LOGGER} "${new_file} was not downloaded; not installing ${filename}"
+      continue
+    fi
     ${LOGGER} validating ${filename}
 
     # Decide whether to install: only when the cert is missing or differs.
