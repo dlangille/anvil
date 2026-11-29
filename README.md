@@ -93,6 +93,30 @@ To use wget, set FETCH_TOOL="wget" in cert-puller.conf
 To use curl, set FETCH_TOOL="curl" in cert-puller.conf
 To use fetch, set FETCH_TOOL to any other value, or remove it from the file.
 
+## Running from cron
+
+cert-puller and cert-shifter are run from cron as the anvil user. The
+file `anvil.cron` holds both jobs, commented out. The sysutils/anvil port
+installs it in /usr/local/share/examples/anvil/. Copy it to
+/usr/local/etc/cron.d/anvil, set MAILTO, and uncomment the job(s) this
+host runs:
+
+```
+cp -i /usr/local/share/examples/anvil/anvil.cron /usr/local/etc/cron.d/anvil
+```
+
+Any output (errors, FATAL lines) is mailed to MAILTO. Unlike a user
+crontab, the file can be put in place by a package or configuration
+management, and `crontab -l -u anvil` stays empty.
+
+cron reads every file in /usr/local/etc/cron.d whose name does not start
+with a dot, so do not leave a copy with active jobs there under a second
+name: both would run.
+
+If you already have the jobs in anvil's crontab (`crontab -e -u anvil`),
+that still works. Remove them from there when you switch to the cron.d
+file, or each job runs twice.
+
 Yep, lots to work on here.
 
 ## Certificate fingerprints for Postfix
