@@ -105,8 +105,12 @@ sudo_examples(){
 }
 
 sanity_checks(){
-  if [ ! -r "${CERT_DST}" -o ! -d "${CERT_DST}" ]; then
-    ${LOGGER} "${CERT_DST}" is NOT readable and a directory
+  # We must be able to list CERT_DST (r) and open the files in it (x).
+  # Without x, test -f says every installed cert is missing, and every
+  # cert is reinstalled on every run.
+  if [ ! -d "${CERT_DST}" -o ! -r "${CERT_DST}" -o ! -x "${CERT_DST}" ]; then
+    ${LOGGER} "ERROR: ${CERT_DST} must be a directory which this user can read and search (r and x)"
+    echo "ERROR: ${CERT_DST} must be a directory which this user can read and search (r and x)" >&2
     ${LOGGER} $0 exits
     exit 2
   fi
@@ -153,16 +157,31 @@ install_new_certs(){
     filename=`${BASENAME} ${new_file}`
     ${LOGGER} validating ${filename}
 
-    # that cert may not be installed
-    if [ -f ${CERT_DST}/${filename} ]; then
-      diff=`${DIFF} ${new_file} ${CERT_DST}/${filename}`
-    else
-      diff="x";
+    # Decide whether to install: only when the cert is missing or differs.
+    # diff exits 0 when the files are the same, 1 when they differ, and
+    # 2 when it cannot compare them (e.g. the installed file is not readable
+    # by this user). On 2, we cannot tell, so we log it and leave that cert
+    # alone rather than replace it on every run.
+    install=0
+    if [ ! -f ${CERT_DST}/${filename} ]; then
+      install=1
       ${LOGGER} ${filename} does not exist and will be installed
+    elif [ ! -r ${CERT_DST}/${filename} ]; then
+      ${LOGGER} "ERROR: ${CERT_DST}/${filename} is not readable by this user; cannot compare it, so not installing ${filename}"
+      echo "ERROR: ${CERT_DST}/${filename} is not readable by this user; cannot compare it, so not installing ${filename}" >&2
+    else
+      ${DIFF} -q ${new_file} ${CERT_DST}/${filename} > /dev/null 2>&1
+      case $? in
+        0) ;;
+        1) install=1 ;;
+        *)
+          ${LOGGER} "ERROR: diff could not compare ${new_file} with ${CERT_DST}/${filename}; not installing ${filename}"
+          echo "ERROR: diff could not compare ${new_file} with ${CERT_DST}/${filename}; not installing ${filename}" >&2
+          ;;
+      esac
     fi
 
-    # only install if the certs are different.
-    if [ "${diff}X" != "X" ]; then
+    if [ ${install} = 1 ]; then
       ${LOGGER} installing ${filename}
       #
       # NOTE: the code here must closely match that within sudo_examples() & restart_services()
