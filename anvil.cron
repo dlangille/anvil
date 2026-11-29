@@ -1,0 +1,22 @@
+# anvil jobs for cron(8): https://github.com/dlangille/anvil
+#
+# To use: copy this file to /usr/local/etc/cron.d/anvil, set MAILTO,
+# and uncomment the job(s) this host runs. Most hosts run only
+# cert-puller; the host which collects the certs runs cert-shifter.
+#
+# cron reads every file in /usr/local/etc/cron.d whose name does not
+# start with a dot, so this file is live once it is there. No restart is
+# needed: cron notices the new or changed file within a minute.
+#
+# Unlike a user crontab, each line names the user the job runs as
+# (anvil). The settings below apply only to the jobs in this file.
+
+# use /bin/sh to run commands
+SHELL=/bin/sh
+
+# mail any output (errors, FATAL lines) to here
+MAILTO=you@example.org
+
+#minute hour mday month wday who   command
+#7      13   *    *     *    anvil /usr/local/bin/cert-puller
+#19     20   *    *     *    anvil /usr/local/bin/cert-shifter
