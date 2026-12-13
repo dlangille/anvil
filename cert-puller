@@ -27,6 +27,13 @@ CURL="/usr/local/bin/curl --silent --user-agent '${USER_AGENT}' --remote-time"
 
 WGET="/usr/local/bin/wget --quiet --user-agent='${USER_AGENT}'"
 
+# owner, group, and mode given to each installed cert. These are public
+# certificates (no private keys), so world-readable is fine. Changing any of
+# these changes the sudoers rules: rerun cert-puller -s and update sudoers.
+CERT_OWNER="root"
+CERT_GROUP="wheel"
+CERT_MODE="0644"
+
 # items above can be overridden via the configuration file
 # items below here are not usually altered
 
@@ -43,8 +50,10 @@ NEW_CERTS_FOUND=0
 
 # various commands used by this script
 BASENAME="/usr/bin/basename"
-CP="/bin/cp"
 DIFF="/usr/bin/diff"
+# install(1), not cp -a: cp -a kept the anvil:anvil ownership of the
+# downloaded file, so installed certs were owned by anvil (issue #3).
+INSTALL="/usr/bin/install -o ${CERT_OWNER} -g ${CERT_GROUP} -m ${CERT_MODE}"
 # Lists DOWNLOAD_DIR, only to log files which are no longer in MYCERTS
 FIND_CERT_FILES="/usr/bin/find ${DOWNLOAD_DIR} -type f"
 
@@ -71,7 +80,7 @@ sudo_examples(){
     FILES_FETCHING="ca.cer ${cert}.cer ${cert}.fullchain.cer"
     for file in ${FILES_FETCHING}
     do
-      echo "anvil   ALL=(ALL) NOPASSWD:${CP} -a ${DOWNLOAD_DIR}/${file} ${CERT_DST}/${file}.tmp"
+      echo "anvil   ALL=(ALL) NOPASSWD:${INSTALL} ${DOWNLOAD_DIR}/${file} ${CERT_DST}/${file}.tmp"
       echo "anvil   ALL=(ALL) NOPASSWD:${MV} ${CERT_DST}/${file}.tmp ${CERT_DST}/${file}"
     done
   done
@@ -218,13 +227,20 @@ install_new_certs(){
       #
       # NOTE: the code here must closely match that within sudo_examples() & restart_services()
       #
-      ${SUDO} ${CP} -a ${new_file} ${CERT_DST}/${filename}.tmp
+      # On failure: say so on stderr too (cron mails it; after the upgrade
+      # to install(1), an old sudoers rule fails here), skip the mv, and do
+      # not count this cert as new, so services are not restarted for nothing.
+      ${SUDO} ${INSTALL} ${new_file} ${CERT_DST}/${filename}.tmp
       if [ $? != 0 ]; then
          ${LOGGER} FATAL: could not install ${new_file} to ${CERT_DST}/${filename}.tmp - are the sudo permissions up to date? see cert-puller -s
+         echo "FATAL: could not install ${new_file} to ${CERT_DST}/${filename}.tmp - are the sudo permissions up to date? see cert-puller -s" >&2
+         continue
       fi
       ${SUDO} ${MV} ${CERT_DST}/${filename}.tmp ${CERT_DST}/${filename}
       if [ $? != 0 ]; then
          ${LOGGER} FATAL: could not install ${CERT_DST}/${filename}.tmp to ${CERT_DST}/${filename} - are the sudo permissions up to date? see cert-puller -s
+         echo "FATAL: could not install ${CERT_DST}/${filename}.tmp to ${CERT_DST}/${filename} - are the sudo permissions up to date? see cert-puller -s" >&2
+         continue
       fi
       NEW_CERTS_FOUND=1
     fi
